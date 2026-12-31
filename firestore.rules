@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      // Create/update profiles only through a trusted admin process.
+      allow write: if isAdmin();
+    }
+    match /inventory/{shopId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /transactions/{id} {
+      allow read: if signedIn() && (resource.data.consumerUid == request.auth.uid || isAdmin());
+      // Device writes must be authenticated and validated by a trusted backend in production.
+      allow write: if isAdmin();
+    }
+    match /familyRequests/{id} {
+      allow create: if signedIn() && request.resource.data.consumerUid == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow read: if signedIn() &&
+        (resource.data.consumerUid == request.auth.uid || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+  }
+}
